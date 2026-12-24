@@ -1,84 +1,47 @@
-# hooked extension template
+# Artifacts for hooked
 
-A starting point for a [hooked](https://github.com/hookedlabs/hooked) extension that lives in its
-own repository. hooked installs it from git and loads it with no restart.
+A [hooked](https://github.com/hookedlabs/hooked) extension. Install it from the Store tab of the
+Extensions page, or with Install from git and `https://github.com/hookedlabs/hooked-ext-artifacts`.
+The Artifacts tab itself is drawn by hooked's desktop app, which shows it while this extension is on.
 
-The template is a small working extension, Example. It has:
+The Artifacts lens of a session in the desktop app (key `6`): the claude.ai artifacts, slides and
+designs the session produced, open in place, and a zone of the page sent back to Claude as a
+screenshot with a comment. The web dashboard and Android have no lens yet; the extension serves
+them the same list when they do.
 
-- a page in the desktop app, drawn from a declarative view (`server/view.js`),
-- a setting (`settings.json`),
-- a tool for the sessions hooked drives (`tools.cjs`),
-- an action in the session menu (`extension.json`, `contributes.sessionMenu`),
-- background work that starts and stops with the extension (`server/index.js`).
+- **What counts as produced** (`lib/artifacts.js`): what the `Artifact` tool wrote (its structured
+  result carries `url` and `title`, or `written.url` for an asset), and the claude.ai artifact or
+  design links of Claude's replies (a doc of the Docs connector, a design…; a Markdown label names
+  it when the tool gave no title). A link the user pasted and an artifact the session only read
+  are left out: an `Artifact` read result names no artifact at its top, and it often quotes the
+  URL of the artifact's type, which must not open. A session hooked drives has the `Artifact` tool
+  (`withTerminalTools` in `server/agent.js`); the CLI leaves it off for SDK launches otherwise.
+- **`/api/artifacts?id=`** answers `{ artifacts: [{ url, title, at }] }`, oldest first. The app asks
+  again every time the session moves, so a transcript is read incrementally
+  (`server/transcript.js`): only the complete lines appended since the last call. Only a session
+  whose provider has the `artifacts` capability (Claude Code's transcripts) has these rows; another
+  has an empty list.
+- **The desktop lens** (`desktop/src/artifacts.rs`, `desktop/src/view/artifacts.rs`) shows the tab
+  once the list is not empty. An artifact that appears while the session is open opens the tab
+  and becomes the shown one; opening a session that already has some does not switch the lens.
+  Several artifacts: a menu picks one, newest first.
+- **The page is a real WKWebView** (`desktop/src/webview.rs`) laid over the lens's body, since Rune
+  has no web view. WebKit's default store keeps the cookies, so claude.ai is signed in to once. A
+  native view covers whatever Rune draws at the same place: it hides while a menu, the palette, a
+  picker or a floating window is open. Off macOS the lens offers the browser instead.
+- **Signing in.** "Continue with Google" is refused by Google inside an embedded web view; sign in
+  with the e-mail code instead, once.
+- **Comment a zone** freezes the page into a picture (WebKit's snapshot), a drag picks the zone on
+  it, and Send crops it (in the picture's own pixels, Retina included), uploads it like a pasted
+  image and sends it to the session with the comment and the artifact's link.
 
-## Create your extension
-
-1. Click **Use this template** on GitHub, and create the repository in `hookedlabs` (or anywhere).
-2. Clone it, then rename the extension:
-
-   ```bash
-   node scripts/rename.mjs my-extension "My extension"
-   ```
-
-3. Run the tests:
-
-   ```bash
-   npm test
-   ```
-
-4. Load it into a real hooked. `HOOKED_CHECKOUT` is a clone of `hookedlabs/hooked` with its
-   dependencies installed (`npm ci`). The check uses temporary folders only:
-
-   ```bash
-   HOOKED_CHECKOUT=../hooked npm run check
-   ```
-
-5. Replace the notes with what your extension does.
-
-## Install it in hooked
-
-In hooked, open Settings, then Extensions, then Install from git. Type the repository URL. Add
-`#branch` to install another branch than `main`. hooked shows the commit it installed.
-
-While you develop, link the folder instead. hooked then reloads it on demand:
+## Develop
 
 ```bash
-ln -s "$PWD" ~/.claude/hooked/extensions/my-extension
-curl -X POST localhost:4123/api/extensions/reload -H 'Content-Type: application/json' -d '{"id":"my-extension"}'
+npm ci && npm test                        # the tests (vitest)
+HOOKED_CHECKOUT=../hooked npm run check   # loads the extension into a real hooked
 ```
 
-The folder name must be the extension id.
+## Versions
 
-## Files
-
-| File | What it is |
-|---|---|
-| `extension.json` | The manifest: id, label, version, `api: 1`, page, contributions |
-| `api.js` | The routes, under `/api/<id>` |
-| `server/index.js` | The lifecycle: `start`, `stop`, `available` (all optional) |
-| `server/view.js` | The desktop page as a tree of nodes |
-| `settings.json` | The settings the extension adds to hooked's settings |
-| `tools.cjs` | Tools for the sessions hooked drives |
-| `lib/` | Pure logic, tested with `node --test` |
-| `test/` | Tests. hooked does not load this folder |
-| `scripts/check.mjs` | Loads the extension into a real hooked and calls its routes |
-
-The full contract is in hooked's [docs/extensions.md](https://github.com/hookedlabs/hooked/blob/main/docs/extensions.md).
-
-## Rules
-
-- An extension imports only `node:` modules and its own files. hooked refuses any other import,
-  and it does not install dependencies. If you need a library, bundle it into a file of the
-  extension.
-- The extension runs inside hooked, with access to every session and to the disk. Keep background
-  work cheap, and make `stop()` undo what `start()` did.
-- The desktop page must be a declarative view (`desktop.view`). A native page needs code in the
-  desktop app, which an extension from git cannot bring.
-- Android does not draw declarative views yet: the page shows on the desktop and web apps only.
-- Keep the data of the extension in its own folder under `ctx.hookedDir`.
-
-## CI
-
-`.github/workflows/ci.yml` runs the tests, then loads the extension into hooked's `main` branch.
-It also runs every Monday, so a change in hooked that breaks the extension shows up even when
-the extension does not change.
+A release is a tag `vX.Y.Z` on `main`, with the same version in `extension.json`.
